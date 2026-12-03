@@ -10,6 +10,7 @@ Models built from [MuNet](https://pypi.org/project/munet-nn/) layers, with train
 | ViT (image classification) | `munet_zoo.vit` | Patch embedding, pre-norm encoder |
 | GPT (language model) | `munet_zoo.gpt` | Causal self-attention blocks |
 | Sequence tagger (time series, text) | `munet_zoo.seqtag` | LSTM stack |
+| Gemma 4 E2B chat (int4 ONNX, text only) | `munet_zoo.gemma4` | `munet.llm` with the ONNX importer |
 
 No weights are stored here. You supply the weight files; see [Weights and licences](#weights-and-licences).
 
@@ -242,6 +243,51 @@ padded = pad_targets(targets, 32)
 loss = p.step(images, padded["labels"], padded["boxes"], padded["valid"])
 ```
 
+## Gemma 4 chat
+
+Gemma 4 E2B instruction-tuned, text only, int4, running on the GPU through MuNet's ONNX importer and `munet.llm`.
+It needs a Vulkan GPU with about 4 GB of memory and 16 GB of host RAM (more for long contexts).
+
+1. Install the extras (MuNet's `llm` extra and `huggingface_hub`):
+
+   ```bash
+   pip install -e ".[llm]"
+   ```
+
+2. Download the weights (about 3.6 GB) from
+   [sizzlebop/gemma-4-E2B-text-only-onnx-int4](https://huggingface.co/sizzlebop/gemma-4-E2B-text-only-onnx-int4):
+
+   ```bash
+   python -m munet_zoo.gemma4 download ~/models/gemma4int4
+   ```
+
+   Or with the Hugging Face CLI:
+
+   ```bash
+   huggingface-cli download sizzlebop/gemma-4-E2B-text-only-onnx-int4 --local-dir ~/models/gemma4int4
+   ```
+
+3. Chat:
+
+   ```bash
+   python -m munet_zoo.gemma4 chat ~/models/gemma4int4 --max-length 8192 --stats
+   ```
+
+   `/reset` clears the conversation and `/exit` quits. Other options: `--device vulkan:N`, `--system`,
+   `--temperature`, `--top-k`, `--top-p`, `--max-new-tokens`.
+
+From Python:
+
+```python
+from munet_zoo import gemma4
+
+lm = gemma4.load("~/models/gemma4int4", max_length=8192)
+print(lm.chat([{"role": "user", "content": "Write a haiku about rain."}], max_new_tokens=64))
+```
+
+On an Intel Arc B580: about 63 tokens per second, prompts at about 1000 tokens per second, and a 4k-cache load in about
+90 s (mostly shader compilation). Each chat turn only processes the new message; the rest stays in the KV cache.
+
 ## Tests
 
 ```bash
@@ -262,3 +308,5 @@ synthetic scenes, empty targets, a changing box count, checkpoints and training 
 - ConvNeXt V2 weights from timm (`timm/convnextv2_*`) are **CC-BY-NC-4.0: non-commercial use only**. A model trained
   from them inherits that restriction. For commercial work, train the backbone yourself or pick another one.
 - The official RT-DETRv2 checkpoints are Apache-2.0.
+- Gemma 4 weights are under the [Gemma terms of use](https://ai.google.dev/gemma/terms); downloading them means you
+  accept those terms.

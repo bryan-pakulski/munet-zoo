@@ -14,6 +14,7 @@ dependencies = ["munet-nn>=0.11", "numpy"]
 [project.optional-dependencies]
 data = ["Pillow>=10"]
 eval = ["Pillow>=10", "pycocotools>=2.0.7"]
+llm = ["munet-nn[llm]", "huggingface_hub>=0.23"]
 test = ["pytest", "torch", "torchvision", "scipy", "timm"]
 
 [tool.setuptools.packages.find]
