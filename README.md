@@ -11,6 +11,7 @@ Models built from [MuNet](https://pypi.org/project/munet-nn/) layers, with train
 | GPT (language model) | `munet_zoo.gpt` | Causal self-attention blocks |
 | Sequence tagger (time series, text) | `munet_zoo.seqtag` | LSTM stack |
 | Gemma 4 E2B chat (int4 ONNX, text only) | `munet_zoo.gemma4` | `munet.llm` with the ONNX importer |
+| Qwen3-VL 4B Instruct (int4 ONNX, images and frames) | `munet_zoo.qwen3vl` | `munet.llm.VisionLM` with the ONNX importer |
 
 No weights are stored here. You supply the weight files; see [Weights and licences](#weights-and-licences).
 
@@ -288,6 +289,64 @@ print(lm.chat([{"role": "user", "content": "Write a haiku about rain."}], max_ne
 On an Intel Arc B580: about 63 tokens per second, prompts at about 1000 tokens per second, and a 4k-cache load in about
 90 s (mostly shader compilation). Each chat turn only processes the new message; the rest stays in the KV cache.
 
+## Qwen3-VL (images and frames)
+
+Qwen3-VL 4B Instruct, int4, running on the GPU through MuNet's ONNX importer and `munet.llm.VisionLM`. One prompt can
+hold several images, for example frames from a video in order. It needs a Vulkan GPU with about 8 GB of memory.
+
+1. Install the extras:
+
+   ```bash
+   pip install -e ".[llm]"
+   ```
+
+2. Download the weights (about 3.7 GB) from
+   [onnx-community/Qwen3-VL-4B-Instruct-ONNX](https://huggingface.co/onnx-community/Qwen3-VL-4B-Instruct-ONNX):
+
+   ```bash
+   python -m munet_zoo.qwen3vl download ~/models/qwen3-vl-4b
+   ```
+
+   Or with the Hugging Face CLI (only the `onnxruntime/cuda/cuda-int4-rtn-block-32` folder is needed; MuNet runs it on
+   any Vulkan GPU):
+
+   ```bash
+   huggingface-cli download onnx-community/Qwen3-VL-4B-Instruct-ONNX \
+       --include "onnxruntime/cuda/cuda-int4-rtn-block-32/*" --local-dir ~/models/qwen3-vl-4b
+   ```
+
+3. Ask about one or more images:
+
+   ```bash
+   python -m munet_zoo.qwen3vl ask ~/models/qwen3-vl-4b "Describe this photo." photo.jpg
+   python -m munet_zoo.qwen3vl ask ~/models/qwen3-vl-4b "What happens across these frames?" f1.jpg f2.jpg f3.jpg f4.jpg
+   ```
+
+4. Or chat, attaching images with `/image PATH [PATH ...]` before a message:
+
+   ```bash
+   python -m munet_zoo.qwen3vl chat ~/models/qwen3-vl-4b --stats
+   ```
+
+From Python:
+
+```python
+from munet_zoo import qwen3vl
+
+lm = qwen3vl.load("~/models/qwen3-vl-4b", max_length=8192)
+print(qwen3vl.ask(lm, "What changes between these frames?", ["f1.jpg", "f2.jpg", "f3.jpg"], max_new_tokens=128))
+
+# Multi-turn: content is a list of image and text parts, as in the Hugging Face chat format.
+messages = [{"role": "user", "content": [{"type": "image", "image": "cats.jpg"},
+                                         {"type": "text", "text": "How many cats are there?"}]}]
+messages.append({"role": "assistant", "content": lm.chat(messages, max_new_tokens=32)})
+messages.append({"role": "user", "content": "What are they lying on?"})
+print(lm.chat(messages, max_new_tokens=32))
+```
+
+Each image is resized so its area is at most 640x640 pixels (`max_pixels=` changes this). Larger images cost more
+vision time and context: a 640x480 photo becomes 300 tokens.
+
 ## Tests
 
 ```bash
@@ -310,3 +369,4 @@ synthetic scenes, empty targets, a changing box count, checkpoints and training 
 - The official RT-DETRv2 checkpoints are Apache-2.0.
 - Gemma 4 weights are under the [Gemma terms of use](https://ai.google.dev/gemma/terms); downloading them means you
   accept those terms.
+- Qwen3-VL weights are Apache-2.0.
