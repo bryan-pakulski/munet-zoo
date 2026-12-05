@@ -10,7 +10,7 @@ Models built from [MuNet](https://pypi.org/project/munet-nn/) layers, with train
 | ViT (image classification) | `munet_zoo.vit` | Patch embedding, pre-norm encoder |
 | GPT (language model) | `munet_zoo.gpt` | Causal self-attention blocks |
 | Sequence tagger (time series, text) | `munet_zoo.seqtag` | LSTM stack |
-| Gemma 4 E2B chat (int4 ONNX, text only) | `munet_zoo.gemma4` | `munet.llm` with the ONNX importer |
+| Gemma 4 E2B chat (int4 ONNX, text and images) | `munet_zoo.gemma4` | `munet.llm` with the ONNX importer |
 | Qwen3-VL 4B Instruct (int4 ONNX, images and frames) | `munet_zoo.qwen3vl` | `munet.llm.VisionLM` with the ONNX importer |
 
 No weights are stored here. You supply the weight files; see [Weights and licences](#weights-and-licences).
@@ -244,10 +244,11 @@ padded = pad_targets(targets, 32)
 loss = p.step(images, padded["labels"], padded["boxes"], padded["valid"])
 ```
 
-## Gemma 4 chat
+## Gemma 4 chat (text and images)
 
-Gemma 4 E2B instruction-tuned, text only, int4, running on the GPU through MuNet's ONNX importer and `munet.llm`.
-It needs a Vulkan GPU with about 4 GB of memory and 16 GB of host RAM (more for long contexts).
+Gemma 4 E2B instruction-tuned, int4, running on the GPU through MuNet's ONNX importer and `munet.llm`. One prompt can
+hold several images, for example video frames in order. It needs a Vulkan GPU with about 4 GB of memory and 16 GB of
+host RAM (more for long contexts).
 
 1. Install the extras (MuNet's `llm` extra and `huggingface_hub`):
 
@@ -255,39 +256,41 @@ It needs a Vulkan GPU with about 4 GB of memory and 16 GB of host RAM (more for 
    pip install -e ".[llm]"
    ```
 
-2. Download the weights (about 3.6 GB) from
-   [sizzlebop/gemma-4-E2B-text-only-onnx-int4](https://huggingface.co/sizzlebop/gemma-4-E2B-text-only-onnx-int4):
+2. Download the q4 weights (about 3.5 GB) from
+   [onnx-community/gemma-4-E2B-it-ONNX](https://huggingface.co/onnx-community/gemma-4-E2B-it-ONNX):
 
    ```bash
-   python -m munet_zoo.gemma4 download ~/models/gemma4int4
+   python -m munet_zoo.gemma4 download ~/models/gemma-4-e2b-it
    ```
 
-   Or with the Hugging Face CLI:
+3. Ask about images:
 
    ```bash
-   huggingface-cli download sizzlebop/gemma-4-E2B-text-only-onnx-int4 --local-dir ~/models/gemma4int4
+   python -m munet_zoo.gemma4 ask ~/models/gemma-4-e2b-it "Describe each image in one sentence." a.jpg b.jpg
    ```
 
-3. Chat:
+   `--max-soft-tokens` sets the tokens per image (70, 140, 280, 560 or 1120; default 280). More keeps finer detail
+   and costs more prefill.
+
+4. Chat:
 
    ```bash
-   python -m munet_zoo.gemma4 chat ~/models/gemma4int4 --max-length 8192 --stats
+   python -m munet_zoo.gemma4 chat ~/models/gemma-4-e2b-it --max-length 8192 --stats
    ```
 
-   `/reset` clears the conversation and `/exit` quits. Other options: `--device vulkan:N`, `--system`,
-   `--temperature`, `--top-k`, `--top-p`, `--max-new-tokens`.
+   `/image PATH` attaches an image to the next message, `/reset` clears the conversation and `/exit` quits.
 
 From Python:
 
 ```python
 from munet_zoo import gemma4
 
-lm = gemma4.load("~/models/gemma4int4", max_length=8192)
-print(lm.chat([{"role": "user", "content": "Write a haiku about rain."}], max_new_tokens=64))
+lm = gemma4.load("~/models/gemma-4-e2b-it", max_length=8192)
+print(gemma4.ask(lm, "What changes between these frames?", ["f1.jpg", "f2.jpg"], max_new_tokens=128))
 ```
 
-On an Intel Arc B580: about 63 tokens per second, prompts at about 1000 tokens per second, and a 4k-cache load in about
-90 s (mostly shader compilation). Each chat turn only processes the new message; the rest stays in the KV cache.
+Generation samples by default (the model's `generation_config.json`); pass `do_sample=False` for repeatable output.
+Greedy output with one or two images matches onnxruntime token for token.
 
 ## Qwen3-VL (images and frames)
 
